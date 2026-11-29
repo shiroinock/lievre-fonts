@@ -87,21 +87,17 @@ def parse_unicode_range(text: str) -> set[int]:
     return out
 
 
-# Web 用には残さない機能。Chrome は text-spacing-trim（既定は normal）で、書体に chws があれば halt で詰める
-# 代わりにそれを使う。Lievre Sans の chws は lievre の GPUI 版のためのもので、Web の組は Plex Sans JP と同じに保つ。
-WEB_DROP_FEATURES = {'chws'}
-
-
-def write_subset(ttf: Path, cps: list[int], out: Path, layout: bool = False):
-    """layout が真なら、カーニングなどの OpenType の機能を残す（本文の書体の Lievre Sans。WEB_DROP_FEATURES は除く）。"""
+def write_subset(
+    ttf: Path, cps: list[int], out: Path, layout: bool = False, drop_features: frozenset[str] = frozenset()
+):
+    """layout が真なら、カーニングなどの OpenType の機能を残す（本文の書体の Lievre Sans）。drop_features の機能は除く。"""
     font = TTFont(ttf)
     opts = subset.Options()
     opts.flavor = 'woff2'
+    opts.layout_features = []
     if layout:
         tags = {r.FeatureTag for t in ('GSUB', 'GPOS') if t in font for r in font[t].table.FeatureList.FeatureRecord}
-        opts.layout_features = sorted(tags - WEB_DROP_FEATURES)
-    else:
-        opts.layout_features = []
+        opts.layout_features = sorted(tags - drop_features)  # ['*'] からは1つだけ除けないので、名前を並べる
     opts.name_IDs = ['*']
     opts.name_languages = ['*']
     opts.notdef_outline = True
@@ -116,7 +112,12 @@ def write_subset(ttf: Path, cps: list[int], out: Path, layout: bool = False):
 
 
 def write_web(
-    variant: C.Variant, ttfs: dict[int, Path], out: Path, generic: str = 'monospace', layout: bool = False
+    variant: C.Variant,
+    ttfs: dict[int, Path],
+    out: Path,
+    generic: str = 'monospace',
+    layout: bool = False,
+    drop_features: frozenset[str] = frozenset(),
 ) -> Path:
     """variant の CSS（out/<id>.css）と分けた woff2（out/files/）を書き、CSS の場所を返す。"""
     files = out / 'files'
@@ -130,7 +131,7 @@ def write_web(
         cmap = TTFont(ttf).getBestCmap()
         for name, cps in subsets(cmap):
             fname = f'{variant.file_stem}-{weight.style}.{name}.woff2'
-            write_subset(ttf, cps, files / fname, layout)
+            write_subset(ttf, cps, files / fname, layout, drop_features)
             blocks.append(
                 '@font-face {\n'
                 f"  font-family: '{variant.family}';\n"

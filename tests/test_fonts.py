@@ -373,9 +373,9 @@ def test_sans_chws_is_trim_pairs_with_halt(weight):
     for text in CHWS_TEXTS:
         plain = shape(path, text)
         assert len(plain) == len(text)
-        want = []
+        pairs, want = trim_pairs(text), []
         for i, (gid, x, adv) in enumerate(plain):
-            v = halt.get(order[gid]) if i in trim_pairs(text) else None
+            v = halt.get(order[gid]) if i in pairs else None
             if v is not None:
                 trimmed += 1
                 x, adv = x + getattr(v, 'XPlacement', 0), adv + getattr(v, 'XAdvance', 0)
@@ -402,7 +402,8 @@ def test_sans_halt_is_half(weight):
 def test_sans_changes_only_chws(weight):
     # 字形・送り幅・GSUB・もとの GPOS の lookup と機能は Plex Sans JP のまま。足すのは chws の機能と lookup だけ。
     f = font(C.SANS, weight)
-    src = TTFont(SOURCES / f'jp/IBMPlexSansJP-{weight.jp}.ttf')
+    path, src_path = ttf_path(C.SANS, weight), SOURCES / f'jp/IBMPlexSansJP-{weight.jp}.ttf'
+    src = TTFont(src_path)
     assert f.getGlyphOrder() == src.getGlyphOrder()
     assert f['hmtx'].metrics == src['hmtx'].metrics
     assert f.getBestCmap() == src.getBestCmap()
@@ -420,7 +421,6 @@ def test_sans_changes_only_chws(weight):
 
     assert features(new) == sorted([*features(old), ('chws', (n + 1,))])
     # chws を付けない組（Web の既定など）は、Plex Sans JP と同じ。
-    path, src_path = ttf_path(C.SANS, weight), SOURCES / f'jp/IBMPlexSansJP-{weight.jp}.ttf'
     for text in [*CHWS_TEXTS[:200], 'Lievre Sans の本文、「かっこ」と（括弧）。AVAWAY To 1,234.']:
         for feats in (None, {'halt': True}, {'palt': True}, {'kern': False}):
             assert shape(path, text, feats) == shape(src_path, text, feats), (text, feats)

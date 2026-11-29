@@ -7,7 +7,7 @@
   chws    約物が続くところで片方を半分に詰める機能（contextual half-width spacing）を足す。Plex Sans JP には
           halt（約物をいつも半分にする）はあるが chws が無い。値は書体自身の halt から取り、組は lievre の
           GPUI 版の kinsoku::trim_pairs と同じにする（add_chws）。横組みだけで、縦組みの vchw は足さない。
-          Web 用の woff2 には入れない（web.WEB_DROP_FEATURES）
+          Web 用に分けた woff2 には入れない（WEB_DROP_FEATURES）
   名前    Lievre Sans。Plex は OFL の予約された名前なので使わない
 """
 
@@ -24,6 +24,10 @@ from . import config as C
 OPENING = '「『（【〔〈《［｛〘〖'
 CLOSING = '」』）】〕〉》］｝〙〗'
 COMMAS = '、。，．'
+
+# Web 用に分けた woff2 には入れない機能。Chrome は text-spacing-trim（既定は normal）で、書体に chws があれば
+# halt で詰める代わりにそれを使う。chws は lievre の GPUI 版のためのもので、Web の組は Plex Sans JP と同じに保つ。
+WEB_DROP_FEATURES = frozenset({'chws'})
 
 
 def set_names(font: TTFont, family: str, style: str, copyright_: str):
@@ -111,15 +115,12 @@ def add_chws(font: TTFont):
         st.PosCount, st.PosLookupRecord = 1, [record]
         return st
 
-    context = ot.Lookup()
-    context.LookupType, context.LookupFlag = 8, 0
-    context.SubTable = [chain([], [trim_closing], [punct]), chain([opening], [trim_opening], [])]
-    context.SubTableCount = len(context.SubTable)
+    context = otl.buildLookup([chain([], [trim_closing], [punct]), chain([opening], [trim_opening], [])])
     context_index = len(lookups)
     lookups.append(context)
     gpos.LookupList.LookupCount = len(lookups)
 
-    # 機能の一覧は名前の順に保ち、どの言語の系からも chws を引けるようにする。
+    # feaLib は GPOS を組み直してもとの lookup を失うので、機能は手で足す。機能の一覧は名前の順に保ち、どの言語の系からも chws を引けるようにする。
     feature = ot.Feature()
     feature.FeatureParams = None
     feature.LookupListIndex, feature.LookupCount = [context_index], 1
