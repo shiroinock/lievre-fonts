@@ -6,7 +6,8 @@
           中心はベースラインの 0.38em 上（表意文字の字面の枠の中央）。Lievre Term と同じ行の中央になる
   chws    約物が続くところで片方を半分に詰める機能（contextual half-width spacing）を足す。Plex Sans JP には
           halt（約物をいつも半分にする）はあるが chws が無い。値は書体自身の halt から取り、組は lievre の
-          GPUI 版の kinsoku::trim_pairs と同じにする（add_chws）。既定で off の機能なので、ふつうの組は変わらない
+          GPUI 版の kinsoku::trim_pairs と同じにする（add_chws）。横組みだけで、縦組みの vchw は足さない。
+          Web 用の woff2 には入れない（web.WEB_DROP_FEATURES）
   名前    Lievre Sans。Plex は OFL の予約された名前なので使わない
 """
 
@@ -62,7 +63,10 @@ def halt_values(font: TTFont) -> dict[str, ot.ValueRecord]:
                 if not isinstance(st, ot.SinglePos):
                     raise TypeError(f'halt の lookup {index} が SinglePos でない')
                 for i, glyph in enumerate(st.Coverage.glyphs):
-                    out.setdefault(glyph, st.Value if st.Format == 1 else st.Value[i])
+                    value = st.Value if st.Format == 1 else st.Value[i]
+                    # 用字や言語で値の違う halt は、どれを chws に使うか決まらないので組まない。
+                    if out.setdefault(glyph, value) != value:
+                        raise ValueError(f'halt の値が lookup ごとに違う: {glyph}')
     return out
 
 

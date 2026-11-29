@@ -132,7 +132,8 @@ string-width 8.3.0 と全符号位置で比べると、East Asian Width によ�
 本文の書体です。IBM Plex Sans JP 3.0.0 の 400・500・600 から、行の箱と名前を変え、OpenType の機能 chws を足して作ります（[src/lievre_term/sans.py](src/lievre_term/sans.py)）。字形・送り幅・カーニング・もとからある OpenType の機能（GSUB・GPOS・BASE・縦組みの寸法）は Plex Sans JP のままです。
 
 - 行の箱は ascent 1.13em・descent 0.37em・line gap 0 です。高さ 1.5em は Plex Sans JP そのまま（1.06em / 0.44em）と同じで、中央をベースラインの 0.31em 上から 0.38em 上に移しています。Web で Plex Sans JP に `ascent-override: 113%; descent-override: 37%; line-gap-override: 0%` を付けるのと同じ値で、Lievre Term の行の中央とも一致します。
-- chws（contextual half-width spacing）は、約物が続くところで片方を半分に詰める機能です。Plex Sans JP には約物をいつも半分にする halt はありますが、chws がありません。値は書体自身の halt から取り、組は lievre の GPUI 版（`kinsoku::trim_pairs`）と同じです。閉じ括弧・読点の後ろに約物が続けば前を（`」、` `」「` `。」`）、開き括弧が2つ続けば後ろを（`（「`）半分にします。halt の無い 〘〙〖〗． は詰めません。chws は既定で off なので、指定しない組（Web の既定を含む）は変わりません。
+- chws（contextual half-width spacing）は、約物が続くところで片方を半分に詰める機能です。Plex Sans JP には約物をいつも半分にする halt はありますが、chws がありません。値は書体自身の halt から取り、組は lievre の GPUI 版（`kinsoku::trim_pairs`）と同じです。閉じ括弧・読点の後ろに約物が続けば前を（`」、` `」「` `。」`）、開き括弧が2つ続けば後ろを（`（「`）半分にします。halt の無い 〘〙〖〗． は詰めません。横組みだけで、縦組みの vchw は足していません。
+- chws は ttf（と、それをそのまま縮めた woff2/）に入れ、Web 用に分けた woff2（web/ と `@lievre/fonts`）には入れません。Chrome は `text-spacing-trim`（既定は `normal`）で、書体に chws があれば halt で詰める代わりにそれを使うので、入れると Web の組が変わるためです。
 - 書体名は Lievre Sans です。Plex は OFL の予約された名前なので使いません。
 - 端末用ではないので、幅の表には合わせていません（英数字はプロポーショナルです）。
 

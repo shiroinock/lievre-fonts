@@ -424,3 +424,17 @@ def test_sans_changes_only_chws(weight):
     for text in [*CHWS_TEXTS[:200], 'Lievre Sans の本文、「かっこ」と（括弧）。AVAWAY To 1,234.']:
         for feats in (None, {'halt': True}, {'palt': True}, {'kern': False}):
             assert shape(path, text, feats) == shape(src_path, text, feats), (text, feats)
+
+
+def test_sans_web_drops_chws():
+    # Web 用の woff2 には chws を入れない（Chrome が text-spacing-trim で使い、Web の組が変わるため）。ほかの機能は残す。
+    path = OUT / 'web' / f'{C.SANS.id}.css'
+    if not path.exists():
+        pytest.skip(f'{path.name} を組んでいない')
+    seen = set()
+    for face in font_faces(path.read_text()):
+        part = TTFont(OUT / 'web' / re.fullmatch(r"url\('(.+)'\) format\('woff2'\)", face['src'])[1])
+        if 'GPOS' in part:
+            seen |= {r.FeatureTag for r in part['GPOS'].table.FeatureList.FeatureRecord}
+    assert 'chws' not in seen
+    assert {'halt', 'palt', 'kern'} <= seen
