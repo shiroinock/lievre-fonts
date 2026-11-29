@@ -201,6 +201,7 @@
           ps.fonttools
           ps.brotli
           ps.pytest
+          ps.uharfbuzz # chws の試しで字を並べる
         ]);
       in
       {
@@ -224,6 +225,7 @@
                 nativeBuildInputs = [ python ];
                 LIEVRE_TERM_FONTS = "${all}/share/lievre-term";
                 LIEVRE_TERM_UCD = "${sources.ucd}";
+                LIEVRE_TERM_SOURCES = "${sources.fonts}"; # Lievre Sans を Plex Sans JP と比べる
                 LIEVRE_TERM_ALL = "1"; # 全部そろっているかも確かめる
               }
               ''
