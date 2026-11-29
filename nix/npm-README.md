@@ -2,7 +2,7 @@
 
 lievre の書体です。SIL Open Font License 1.1（`LICENSES/OFL.txt`）。
 
-- `Lievre Sans`：本文の書体。IBM Plex Sans JP の行の箱を、表意文字の字面の枠が行の中央に来るように直したもの。
+- `Lievre Sans`：本文の書体。IBM Plex Sans JP の行の箱を、表意文字の字面の枠が行の中央に来るように直したもの。ここの woff2 には、ttf にある chws を入れていない（Chrome の `text-spacing-trim` は Plex Sans JP と同じに効く）。
 - `Lievre Term`・`Lievre Term JP`：等幅。英数字は日本語のちょうど半分の幅で、行の中央は Lievre Sans と同じ。
 
 ```css

@@ -312,7 +312,9 @@ def cmd_sans(args):
             line += f', woff2 {woff2.stat().st_size} バイト'
         print(line, flush=True)
     if not args.no_woff2:
-        css_path = web.write_web(C.SANS, ttfs, out / 'web', generic='sans-serif', layout=True)
+        css_path = web.write_web(
+            C.SANS, ttfs, out / 'web', generic='sans-serif', layout=True, drop_features=sans.WEB_DROP_FEATURES
+        )
         print(f'{css_path.name}: Web 用に分けた woff2 と @font-face', flush=True)
 
 

@@ -2,18 +2,21 @@
 
 LIEVRE_TERM_FONTS に、ビルドの出力（ttf/・web/・widths.json のある場所。nix build の result/share/lievre-term）を渡す。
 LIEVRE_TERM_UCD を渡すと、widths.json が Unicode のデータから作り直したものと同じかも確かめる。
+LIEVRE_TERM_SOURCES を渡すと、Lievre Sans が Plex Sans JP から chws と行の箱のほかを変えていないかも確かめる。
 """
 
 import json
 import os
 import re
 from functools import cache
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
+import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
-from lievre_term import condense, jis, web
+from lievre_term import condense, jis, sans, web
 from lievre_term import config as C
 from lievre_term import glyphs as G
 from lievre_term import widths as W
@@ -307,3 +310,131 @@ def test_sans_names_avoid_reserved_font_names(weight):
             assert 'Plex' not in record.toUnicode(), record.toUnicode()
     assert f['name'].getDebugName(16) == C.SANS.family
     assert f['name'].getDebugName(17) == weight.style
+
+
+# chws。lievre の GPUI 版の kinsoku::trim_pairs と同じ組を、書体の halt の値で詰める。
+PUNCT = sans.OPENING + sans.CLOSING + sans.COMMAS
+SOURCES = Path(os.environ['LIEVRE_TERM_SOURCES']) if os.environ.get('LIEVRE_TERM_SOURCES') else None
+
+
+def trim_pairs(text: str) -> set[int]:
+    # kinsoku::trim_pairs を写したもの（字の位置で返す）。
+    out = set()
+    for i, (a, b) in enumerate(pairwise(text)):
+        if a not in PUNCT or b not in PUNCT:
+            continue
+        if a in sans.CLOSING or a in sans.COMMAS:
+            out.add(i)
+        elif b in sans.OPENING:
+            out.add(i + 1)
+    return out
+
+
+@cache
+def hb_font(path: Path):
+    return hb.Font(hb.Face(path.read_bytes()))
+
+
+def shape(path: Path, text: str, features: dict[str, bool] | None = None) -> list[tuple[int, int, int]]:
+    buf = hb.Buffer()
+    buf.add_str(text)
+    buf.guess_segment_properties()
+    hb.shape(hb_font(path), buf, features or {})
+    return [(i.codepoint, p.x_offset, p.x_advance) for i, p in zip(buf.glyph_infos, buf.glyph_positions)]
+
+
+# 約物の2つと3つの並びをすべて。前後に字を置いたものも。
+CHWS_TEXTS = [a + b for a in PUNCT for b in PUNCT]
+CHWS_TEXTS += [a + b + c for a in PUNCT for b in PUNCT for c in PUNCT]
+CHWS_TEXTS += ['「かっこ」、読点。', '（「引用」）と『本』。', '言った。」「次', '【注】〔一〕、〈二〉。']
+
+
+@pytest.mark.parametrize('weight', SANS_CASES, ids=SANS_IDS)
+def test_sans_has_chws(weight):
+    f = font(C.SANS, weight)
+    gpos = f['GPOS'].table
+    tags = [r.FeatureTag for r in gpos.FeatureList.FeatureRecord]
+    assert tags == sorted(tags)
+    for script in gpos.ScriptList.ScriptRecord:
+        langs = [script.Script.DefaultLangSys, *(r.LangSys for r in script.Script.LangSysRecord)]
+        for ls in filter(None, langs):
+            assert 'chws' in {tags[i] for i in ls.FeatureIndex}, script.ScriptTag
+
+
+@pytest.mark.parametrize('weight', SANS_CASES, ids=SANS_IDS)
+def test_sans_chws_is_trim_pairs_with_halt(weight):
+    # chws で詰めた字の位置が、trim_pairs の組を書体の halt の値で詰めたものと同じ。
+    f = font(C.SANS, weight)
+    path = ttf_path(C.SANS, weight)
+    cmap, halt = f.getBestCmap(), sans.halt_values(f)
+    order = f.getGlyphOrder()
+    assert {c for c in PUNCT if cmap[ord(c)] not in halt} == set('〘〙〖〗．')  # Plex Sans JP に halt の無いもの
+    trimmed = 0
+    for text in CHWS_TEXTS:
+        plain = shape(path, text)
+        assert len(plain) == len(text)
+        pairs, want = trim_pairs(text), []
+        for i, (gid, x, adv) in enumerate(plain):
+            v = halt.get(order[gid]) if i in pairs else None
+            if v is not None:
+                trimmed += 1
+                x, adv = x + getattr(v, 'XPlacement', 0), adv + getattr(v, 'XAdvance', 0)
+            want.append((gid, x, adv))
+        assert shape(path, text, {'chws': True}) == want, text
+    assert trimmed > 1000
+
+
+@pytest.mark.parametrize('weight', SANS_CASES, ids=SANS_IDS)
+def test_sans_halt_is_half(weight):
+    # 詰めるのは全角の約物の半分（開き括弧は左、閉じ括弧・読点は右を詰める）。
+    f = font(C.SANS, weight)
+    cmap, halt = f.getBestCmap(), sans.halt_values(f)
+    for c in PUNCT:
+        v = halt.get(cmap[ord(c)])
+        if v is None:
+            continue
+        assert getattr(v, 'XAdvance', 0) == -C.UPM // 2, c
+        assert getattr(v, 'XPlacement', 0) == (-C.UPM // 2 if c in sans.OPENING else 0), c
+
+
+@pytest.mark.skipif(SOURCES is None, reason='LIEVRE_TERM_SOURCES がない（nix flake check で確かめる）')
+@pytest.mark.parametrize('weight', SANS_CASES, ids=SANS_IDS)
+def test_sans_changes_only_chws(weight):
+    # 字形・送り幅・GSUB・もとの GPOS の lookup と機能は Plex Sans JP のまま。足すのは chws の機能と lookup だけ。
+    f = font(C.SANS, weight)
+    path, src_path = ttf_path(C.SANS, weight), SOURCES / f'jp/IBMPlexSansJP-{weight.jp}.ttf'
+    src = TTFont(src_path)
+    assert f.getGlyphOrder() == src.getGlyphOrder()
+    assert f['hmtx'].metrics == src['hmtx'].metrics
+    assert f.getBestCmap() == src.getBestCmap()
+    for tag in ('glyf', 'GSUB', 'BASE', 'vmtx'):
+        assert f.getTableData(tag) == src.getTableData(tag), tag
+    new, old = f['GPOS'].table, src['GPOS'].table
+    new.ensureDecompiled(recurse=True)
+    old.ensureDecompiled(recurse=True)
+    n = len(old.LookupList.Lookup)
+    assert new.LookupList.Lookup[:n] == old.LookupList.Lookup
+    assert len(new.LookupList.Lookup) == n + 2
+
+    def features(g):
+        return sorted((r.FeatureTag, tuple(r.Feature.LookupListIndex)) for r in g.FeatureList.FeatureRecord)
+
+    assert features(new) == sorted([*features(old), ('chws', (n + 1,))])
+    # chws を付けない組（Web の既定など）は、Plex Sans JP と同じ。
+    for text in [*CHWS_TEXTS[:200], 'Lievre Sans の本文、「かっこ」と（括弧）。AVAWAY To 1,234.']:
+        for feats in (None, {'halt': True}, {'palt': True}, {'kern': False}):
+            assert shape(path, text, feats) == shape(src_path, text, feats), (text, feats)
+
+
+def test_sans_web_drops_chws():
+    # Web 用の woff2 には chws を入れない（Chrome が text-spacing-trim で使い、Web の組が変わるため）。ほかの機能は残す。
+    path = OUT / 'web' / f'{C.SANS.id}.css'
+    if not path.exists():
+        pytest.skip(f'{path.name} を組んでいない')
+    seen = set()
+    for face in font_faces(path.read_text()):
+        part = TTFont(OUT / 'web' / re.fullmatch(r"url\('(.+)'\) format\('woff2'\)", face['src'])[1])
+        if 'GPOS' in part:
+            seen |= {r.FeatureTag for r in part['GPOS'].table.FeatureList.FeatureRecord}
+    assert 'chws' not in seen
+    assert {'halt', 'palt', 'kern'} <= seen
