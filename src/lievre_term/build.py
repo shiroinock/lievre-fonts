@@ -5,7 +5,7 @@
 
 字形は次の順に取る（先に取ったものが勝つ）。
 
-  1. lievre 専用の字形（U+E500–E509）
+  1. lievre 専用の字形（U+E500–E509）と、キーの記号（⌘ ⇧ ⌥ など。keys.py）
   2. IBM Plex Mono。横だけ縮めて線を補ったもの（condense.py）を、幅 500・英大文字の高さ 733 にする。
      罫線とブロック（U+2500–259F）は静的な Plex Mono から取り、縦もセルに合わせる
   3. IBM Plex Sans JP（JP1・JP のとき）。JP_SHIFT だけ縦に動かす（既定は 0）。幅の表で 1 の字は半角に収める
@@ -30,6 +30,7 @@ from fontTools.ttLib.woff2 import compress
 from . import condense, jis, sans, web
 from . import config as C
 from . import glyphs as G
+from . import keys as K
 from . import widths as W
 
 HEIGHT = C.ASCENT - C.DESCENT
@@ -158,6 +159,8 @@ def build_font(variant: C.Variant, weight: C.Weight, sources: Path, width: bytea
         cmap[cp] = gname
     for cp, name in G.SHADES.items():
         cmap[cp] = add('lievre', name, (1, 0, 0, 1, 0, 0), C.CELL, lambda n=name: G.shade(n))
+    for cp, name in K.CODEPOINTS.items():
+        cmap[cp] = add('key', name, (1, 0, 0, 1, 0, 0), C.CELL, lambda n=name: K.glyph(n, weight.css))
 
     layers = [
         (mono, place_box, lambda cp: True),
@@ -202,7 +205,7 @@ def assemble(variant, weight, order, glyf, hmtx, cmap, mono: Source):
     style = weight.style
     ps = f'{variant.file_stem}-{style}'
     legacy_family = family if style == 'Regular' else f'{family} {style}'
-    copyright_ = 'Copyright 2017 IBM Corp. Lievre Term glyphs (U+E500–E509) copyright 2026 shiroinock.'
+    copyright_ = 'Copyright 2017 IBM Corp. Lievre Term glyphs (U+E500–E509 and key symbols) copyright 2026 shiroinock.'
     if variant.nerd:
         copyright_ += ' Nerd Fonts symbols copyright their authors (see LICENSES).'
     names = {

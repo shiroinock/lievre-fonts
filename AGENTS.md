@@ -8,7 +8,7 @@ Python のパッケージ `lievre_term`（`src/lievre_term/`）と、それを�
 
 - `config.py`：寸法・太さ・バリエーション・版の決まり。数を変えるときはここだけを触る。
 - `build.py`：Lievre Term を組む入り口（`fonts`・`widths`・`sans` の命令）。
-- `condense.py`：英数字を横だけ縮めて線を補う。`glyphs.py`：lievre 専用の字形（U+E500–E509）。
+- `condense.py`：英数字を横だけ縮めて線を補う。`glyphs.py`：lievre 専用の字形（U+E500–E509）。`keys.py`：キーの記号（`⌘⇧⌥` など）。
 - `widths.py`：幅の表（string-width 8 と同じ決まり、Unicode の版は `UNICODE_VERSION`）。`jis.py`：JIS 第1水準の表。
 - `sans.py`：Lievre Sans。`web.py`：unicode-range で分けた woff2 と @font-face の CSS。
 - テストは `tests/test_fonts.py`。元にする Plex・Nerd Fonts・Unicode のデータは `nix/sources.nix` で版とハッシュを固定する。npm のパッケージ `@lievre/fonts` の README は `nix/npm-README.md`。
