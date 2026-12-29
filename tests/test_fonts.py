@@ -14,11 +14,13 @@ from pathlib import Path
 
 import pytest
 import uharfbuzz as hb
+from fontTools.pens.basePen import BasePen
 from fontTools.ttLib import TTFont
 
 from lievre_term import condense, jis, sans, web
 from lievre_term import config as C
 from lievre_term import glyphs as G
+from lievre_term import keys as K
 from lievre_term import widths as W
 
 OUT = Path(os.environ.get('LIEVRE_TERM_FONTS', 'result/share/lievre-term'))
@@ -272,6 +274,132 @@ def test_latin_strokes_follow_the_body_text(variant, weight):
     sans_v, sans_h = C.SANS_STEMS[weight.css]
     assert abs(v - sans_v * C.STROKE_RATIO) <= 2, f'縦の線 {v}'
     assert abs(h - sans_h * C.STROKE_RATIO) <= 2, f'横の線 {h}'
+
+
+# キーの記号（⌘ ⇧ ⌥ など）。
+KEY = {name: cp for cp, name in K.CODEPOINTS.items()}
+
+
+class Edges(BasePen):
+    """輪郭を短い線分にばらす。"""
+
+    def __init__(self, glyph_set):
+        super().__init__(glyph_set)
+        self.edges = []
+
+    def _moveTo(self, pt):
+        self.start = pt
+
+    def _lineTo(self, pt):
+        self.edges.append((self._getCurrentPoint(), pt))
+
+    def _curveToOne(self, a, b, c):
+        prev = p = self._getCurrentPoint()
+        for i in range(1, 17):
+            t = i / 16
+            k = ((1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t**3)
+            q = tuple(sum(w * pt[n] for w, pt in zip(k, (p, a, b, c))) for n in (0, 1))
+            self.edges.append((prev, q))
+            prev = q
+
+    def _closePath(self):
+        self.edges.append((self._getCurrentPoint(), self.start))
+
+
+def runs(f: TTFont, cp: int, *, y=None, x=None) -> list[tuple[float, float]]:
+    """字を横（y を渡す）か縦（x を渡す）の直線で切ったときの、墨のある区間。"""
+    glyph_set = f.getGlyphSet()
+    pen = Edges(glyph_set)
+    glyph_set[f.getBestCmap()[cp]].draw(pen)
+    axis, at = (1, y) if x is None else (0, x)
+    hits = []
+    for a, b in pen.edges:
+        if (a[axis] <= at) != (b[axis] <= at):
+            t = (at - a[axis]) / (b[axis] - a[axis])
+            hits.append((a[1 - axis] + t * (b[1 - axis] - a[1 - axis]), 1 if b[axis] > a[axis] else -1))
+    out, wind = [], 0
+    for pos, step in sorted(hits):
+        if wind == 0:
+            start = pos
+        wind += step
+        if wind == 0:
+            out.append((start, pos))
+    return out
+
+
+def widths_of(spans):
+    return [b - a for a, b in spans]
+
+
+@pytest.mark.parametrize(('variant', 'weight'), CASES, ids=IDS)
+def test_keys_stay_inside_the_cell(variant, weight):
+    # 左右に余白が残るので、どの順に続けても隣の字と付かない。上下は英大文字の高さの中で、中央がそろう。
+    f = font(variant, weight)
+    for name, cp in KEY.items():
+        assert advance(f, cp) == C.CELL, name
+        x0, y0, x1, y1 = bounds(f, cp)
+        margin = C.KEY_DENSE_BEARING if name == 'command' else C.KEY_BEARING
+        assert x0 >= margin and x1 <= C.CELL - margin, f'{name} の左右 {x0}〜{x1}'
+        assert y0 >= 0 and y1 <= C.LATIN_CAP, f'{name} の上下 {y0}〜{y1}'
+        assert abs((y0 + y1) / 2 - C.LATIN_CAP / 2) <= 1, f'{name} の中央 {(y0 + y1) / 2}'
+        assert abs((x0 + x1) / 2 - C.CELL / 2) <= 1, f'{name} の左右の中央 {(x0 + x1) / 2}'
+    for name in ('command', 'shift', 'option', 'escape', 'capsLock', 'return'):
+        _, y0, _, y1 = bounds(f, KEY[name])
+        assert (y0, y1) == (0, C.LATIN_CAP), f'{name} の高さが英大文字と違う'
+
+
+@pytest.mark.parametrize(('variant', 'weight'), CASES, ids=IDS)
+def test_key_strokes_follow_the_weight(variant, weight):
+    f = font(variant, weight)
+    v, h = condense.stems(f, f.getBestCmap()[ord('H')])
+    dv, dh = C.KEY_DENSE[weight.css]
+    mid = C.LATIN_CAP / 2
+    left, right = C.KEY_BEARING + 5, C.CELL - C.KEY_BEARING - 5
+    # 英数字の 'H' と同じ太さ。
+    got = {
+        'option の横線': (widths_of(runs(f, KEY['option'], x=right))[-1], h),
+        'tab の縦線': (widths_of(runs(f, KEY['tab'], y=mid + 270))[-1], v),
+        'tab の軸': (widths_of(runs(f, KEY['tab'], x=left))[0], h),
+        'return の縦線': (widths_of(runs(f, KEY['return'], y=C.LATIN_CAP - 5))[0], v),
+    }
+    # ⌃ は斜めの線なので、横に切った幅を線に垂直な太さに直し、縦と横の線の間にあるかを見る。
+    x0, y0, x1, y1 = bounds(f, KEY['control'])
+    slope = (x1 - x0) / 2 / (y1 - y0)
+    diagonal = widths_of(runs(f, KEY['control'], y=y0 + 20))[0] / (1 + slope**2) ** 0.5
+    assert h - 3 <= diagonal <= v + 3, f'control の線 {diagonal:.1f}'
+    # 混んだ記号は KEY_DENSE の太さ。
+    got |= {
+        'shift の軸': (widths_of(runs(f, KEY['shift'], y=150))[0], dv),
+        'capsLock の横線': (widths_of(runs(f, KEY['capsLock'], x=C.CELL / 2))[0], dh),
+        'eject の横線': (widths_of(runs(f, KEY['eject'], x=C.CELL / 2))[0], dh),
+        'deleteLeft の右の辺': (widths_of(runs(f, KEY['deleteLeft'], y=mid - 180))[-1], dv),
+        'deleteRight の左の辺': (widths_of(runs(f, KEY['deleteRight'], y=mid - 180))[0], dv),
+        'escape の輪の右': (widths_of(runs(f, KEY['escape'], y=C.LATIN_CAP * K.ESC_RING / 2))[-1], dv),
+        'escape の輪の下': (widths_of(runs(f, KEY['escape'], x=C.CELL / 2))[0], dh),
+    }
+    wrong = {k: (round(a, 1), b) for k, (a, b) in got.items() if abs(a - b) > 2}
+    assert not wrong, wrong
+
+
+@pytest.mark.parametrize(('variant', 'weight'), CASES, ids=IDS)
+def test_command_loops_stay_open(variant, weight):
+    # 4つの輪とまん中の四角が、どれも開いている。輪のまん中を横にも縦にも切ると、線が4本とすきまが3つ。
+    f = font(variant, weight)
+    assert f['glyf'][f.getBestCmap()[KEY['command']]].numberOfContours == 6
+    dv, dh = C.KEY_DENSE[weight.css]
+    loops_y = [sum(s) / 2 for s in pairwise_gaps(runs(f, KEY['command'], x=C.KEY_DENSE_BEARING + dv + 20))]
+    loops_x = [sum(s) / 2 for s in pairwise_gaps(runs(f, KEY['command'], y=loops_y[0]))]
+    for i in (0, -1):
+        across, down = runs(f, KEY['command'], y=loops_y[i]), runs(f, KEY['command'], x=loops_x[i])
+        for spans, stroke, gap in ((across, dv, 40), (down, dh, 90)):
+            assert len(spans) == 4
+            assert all(abs(w - stroke) <= 2 for w in widths_of(spans)), widths_of(spans)
+            assert all(b - a >= gap for a, b in pairwise_gaps(spans)), spans
+
+
+def pairwise_gaps(spans):
+    """墨の区間のあいだのすきま。"""
+    return [(a[1], b[0]) for a, b in pairwise(spans)]
 
 
 SANS_CASES = list(C.WEIGHTS.values())
