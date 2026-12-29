@@ -33,19 +33,14 @@ CODEPOINTS = {
 
 @dataclass(frozen=True)
 class Style:
-    """形の案。height は ⌘ などの高さ、corner は輪の角の丸み（1 で楕円、小さいほど角ばる）。"""
+    """height は ⌘ などの高さ、corner は輪の角の丸み（1 で楕円、小さいほど角ばる）。"""
 
     height: float = C.LATIN_CAP
     corner: float = 0.85
 
 
-# 見本（docs/images/key-symbols.png）で比べた案。フォントに入れるのは config.KEY_STYLE の1つ。
-# A は英大文字と同じ高さ、B は高さをおさえて輪を正円に近く、C は A の輪を角ばらせたもの。
-STYLES = {
-    'A': Style(),
-    'B': Style(height=540, corner=1.0),
-    'C': Style(corner=0.5),
-}
+# 高さと丸みの違う3つの案を見比べて選んだもの（docs/images/key-symbols.png の案A）。
+STYLE = Style()
 
 # 形の寸法（どの太さでも同じ）。
 GAP = 52  # 離して置く線どうしのすきま
@@ -344,9 +339,9 @@ def _clockwise(path):
     return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1])) < 0
 
 
-def glyph(name, weight, style=None):
+def glyph(name, weight):
     """名前の字形を、太さ weight（400・500・600）で、TrueType の字形として返す。"""
-    solids, holes = DRAW[name](pen_for(name, weight), STYLES[style or C.KEY_STYLE])
+    solids, holes = DRAW[name](pen_for(name, weight), STYLE)
     pen = TTGlyphPen(None)
     for paths, clockwise in ((solids, True), (holes, False)):
         for path in paths:
